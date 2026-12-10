@@ -210,15 +210,13 @@ ServiceData::ServiceData(
   response_type_support_impl_(response_type_support_impl),
   request_type_support_(std::move(request_type_support)),
   response_type_support_(std::move(response_type_support)),
-  wait_set_data_(nullptr),
-  is_shutdown_(false),
-  initialized_(false)
+  is_shutdown_(false)
 {
   // Do nothing.
 }
 
 ///=============================================================================
-liveliness::TopicInfo ServiceData::topic_info() const
+const liveliness::TopicInfo & ServiceData::topic_info() const
 {
   return entity_->topic_info().value();
 }
@@ -261,10 +259,10 @@ void ServiceData::add_new_query(std::unique_ptr<ZenohQuery> query)
 
   // Since we added new data, trigger user callback and guard condition if they are available
   data_callback_mgr_.trigger_callback();
-  if (wait_set_data_ != nullptr) {
-    std::lock_guard<std::mutex> wait_set_lock(wait_set_data_->condition_mutex);
-    wait_set_data_->triggered = true;
-    wait_set_data_->condition_variable.notify_one();
+  for (rmw_wait_set_data_t * wait_set_data : wait_set_data_) {
+    std::lock_guard<std::mutex> wait_set_lock(wait_set_data->condition_mutex);
+    wait_set_data->triggered = true;
+    wait_set_data->condition_variable.notify_one();
   }
 }
 
@@ -490,16 +488,16 @@ bool ServiceData::queue_has_data_and_attach_condition_if_not(
   if (!query_queue_.empty()) {
     return true;
   }
-  wait_set_data_ = wait_set_data;
+  wait_set_data_.insert(wait_set_data);
 
   return false;
 }
 
 ///=============================================================================
-bool ServiceData::detach_condition_and_queue_is_empty()
+bool ServiceData::detach_condition_and_queue_is_empty(rmw_wait_set_data_t * wait_set_data)
 {
   std::lock_guard<std::mutex> lock(mutex_);
-  wait_set_data_ = nullptr;
+  wait_set_data_.erase(wait_set_data);
 
   return query_queue_.empty();
 }
@@ -516,26 +514,29 @@ rmw_ret_t ServiceData::shutdown()
   }
 
   // Unregister this node from the ROS graph.
-  if (initialized_) {
+  if (token_.has_value()) {
     zenoh::ZResult result;
     std::move(token_).value().undeclare(&result);
     if (result != Z_OK) {
       RMW_ZENOH_LOG_ERROR_NAMED(
         "rmw_zenoh_cpp",
         "Unable to undeclare the liveliness token");
-      return RMW_RET_ERROR;
+      ret = RMW_RET_ERROR;
     }
+  }
 
+  if (qable_.has_value()) {
+    zenoh::ZResult result;
     std::move(qable_).value().undeclare(&result);
     if (result != Z_OK) {
       RMW_ZENOH_LOG_ERROR_NAMED(
         "rmw_zenoh_cpp",
         "Unable to undeclare the queryable");
-      return RMW_RET_ERROR;
+      ret = RMW_RET_ERROR;
     }
   }
 
-  return RMW_RET_OK;
+  return ret;
 }
 
 ///=============================================================================
