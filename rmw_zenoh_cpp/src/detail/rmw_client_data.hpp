@@ -59,8 +59,8 @@ public:
     const rosidl_service_type_support_t * type_support,
     const rmw_qos_profile_t * qos_profile);
 
-  // Get a copy of the TopicInfo of this ClientData.
-  liveliness::TopicInfo topic_info() const;
+  // Borrow the immutable TopicInfo owned by this ClientData's Entity.
+  const liveliness::TopicInfo & topic_info() const;
 
   // Returns true if liveliness token is still valid.
   bool liveliness_is_valid() const;
@@ -94,6 +94,9 @@ public:
   // Detach any attached wait set condition variable, and return whether there is data in the queue.
   bool detach_condition_and_queue_is_empty();
 
+  // Shutdown this ClientData.
+  rmw_ret_t shutdown();
+
   // Check if this ClientData is shutdown.
   bool is_shutdown() const;
 
@@ -112,9 +115,6 @@ private:
     const void * response_type_support_impl,
     std::shared_ptr<RequestTypeSupport> request_type_support,
     std::shared_ptr<ResponseTypeSupport> response_type_support);
-
-  // Shutdown this ClientData.
-  rmw_ret_t shutdown();
 
   // Internal mutex.
   mutable std::mutex mutex_;
